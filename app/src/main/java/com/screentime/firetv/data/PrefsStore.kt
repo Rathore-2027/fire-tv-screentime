@@ -9,13 +9,15 @@ import java.security.SecureRandom
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 
 /**
- * Thread-safe persistent store for parent credentials, limits, watched timers,
- * monitored apps, and activity logs. Uses PBKDF2-HMAC-SHA256 with random salt
- * so no plaintext PIN or password is ever stored on the Fire TV Stick.
+ * Thread-safe persistent store for parent credentials (supports multiple parents
+ * with individual names & passwords), limits, watched timers, monitored apps,
+ * and activity logs. Uses PBKDF2-HMAC-SHA256 with random per-parent salt so no
+ * plaintext PIN or password is ever stored on the Fire TV Stick.
  */
 class PrefsStore(context: Context) {
 
@@ -24,11 +26,31 @@ class PrefsStore(context: Context) {
     private val lock = Any()
     private val secureRandom = SecureRandom()
 
+    private data class StoredParent(
+        val id: String,
+        val name: String,
+        val saltHex: String,
+        val hashHex: String,
+        val createdAtMs: Long
+    ) {
+        fun toProfile() = ParentProfile(id = id, name = name, createdAtMs = createdAtMs)
+        fun toJson() = JSONObject().apply {
+            put("id", id)
+            put("name", name)
+            put("salt", saltHex)
+            put("hash", hashHex)
+            put("createdAtMs", createdAtMs)
+        }
+    }
+
     companion object {
         private const val KEY_PAIRED = "is_paired"
-        private const val KEY_PWD_HASH = "parent_pwd_hash"
-        private const val KEY_PWD_SALT = "parent_pwd_salt"
+        private const val KEY_PWD_HASH = "parent_pwd_hash" // legacy v1.0.0 migration
+        private const val KEY_PWD_SALT = "parent_pwd_salt" // legacy v1.0.0 migration
+        private const val KEY_PARENTS_JSON = "parents_json"
         private const val KEY_PAIRING_CODE = "pairing_code"
+        private const val KEY_INVITE_CODE = "parent_invite_code"
+        private const val KEY_INVITE_EXPIRES = "parent_invite_expires_ms"
 
         private const val KEY_MONITORED_APPS = "monitored_apps"
         private const val KEY_SESSION_LIMIT_MIN = "session_limit_min"
@@ -53,9 +75,11 @@ class PrefsStore(context: Context) {
         private const val KEY_PENDING_REQ_APP = "pending_request_app"
         private const val KEY_LOGS = "activity_logs"
 
-        private const val PBKDF2_ITERATIONS = 60_000 // Fast enough on older Fire TV Sticks (~60ms) yet strong
+        private const val PBKDF2_ITERATIONS = 60_000
         private const val PBKDF2_KEY_BITS = 256
-        private const val MAX_LOGS = 60
+        private const val MAX_LOGS = 80
+        private const val MAX_PARENTS = 6
+        const val INVITE_TTL_MS = 15 * 60 * 1000L
         const val WEB_PORT = 8080
 
         fun todayString(): String {
@@ -77,6 +101,30 @@ class PrefsStore(context: Context) {
                     .putInt(KEY_DAILY_CAP_MIN, 180)
                     .apply()
             }
+
+            // Migrate legacy v1.0.0 single-parent account seamlessly
+            if (!prefs.contains(KEY_PARENTS_JSON)) {
+                val oldHash = prefs.getString(KEY_PWD_HASH, null)
+                val oldSalt = prefs.getString(KEY_PWD_SALT, null)
+                if (!oldHash.isNullOrBlank() && !oldSalt.isNullOrBlank()) {
+                    val migrated = listOf(
+                        StoredParent(
+                            id = UUID.randomUUID().toString().take(8),
+                            name = "Parent 1",
+                            saltHex = oldSalt,
+                            hashHex = oldHash,
+                            createdAtMs = System.currentTimeMillis()
+                        )
+                    )
+                    saveParentsInternal(migrated)
+                    prefs.edit()
+                        .remove(KEY_PWD_HASH)
+                        .remove(KEY_PWD_SALT)
+                        .putBoolean(KEY_PAIRED, true)
+                        .apply()
+                }
+            }
+
             if (!isPaired() && prefs.getString(KEY_PAIRING_CODE, "").isNullOrBlank()) {
                 regeneratePairingCodeInternal()
             }
@@ -84,9 +132,19 @@ class PrefsStore(context: Context) {
     }
 
     fun isPaired(): Boolean = synchronized(lock) {
-        prefs.getBoolean(KEY_PAIRED, false) &&
-            !prefs.getString(KEY_PWD_HASH, null).isNullOrBlank() &&
-            !prefs.getString(KEY_PWD_SALT, null).isNullOrBlank()
+        readParentsInternal().isNotEmpty()
+    }
+
+    fun getParentCount(): Int = synchronized(lock) {
+        readParentsInternal().size
+    }
+
+    fun getParents(): List<ParentProfile> = synchronized(lock) {
+        readParentsInternal().map { it.toProfile() }
+    }
+
+    fun getParentName(parentId: String): String = synchronized(lock) {
+        readParentsInternal().firstOrNull { it.id == parentId }?.name ?: "Parent"
     }
 
     /**
@@ -106,60 +164,205 @@ class PrefsStore(context: Context) {
         return code
     }
 
-    fun completePairing(pairingCodeInput: String, newPassword: String): Boolean = synchronized(lock) {
-        if (isPaired()) return false
-        val expected = prefs.getString(KEY_PAIRING_CODE, "").orEmpty()
-        if (expected.length != 6) return false
-        val inputBytes = pairingCodeInput.trim().toByteArray(Charsets.UTF_8)
-        val expectedBytes = expected.toByteArray(Charsets.UTF_8)
-        if (!MessageDigest.isEqual(inputBytes, expectedBytes)) return false
-        if (newPassword.length < 4) return false
+    fun completePairing(pairingCodeInput: String, parentName: String, newPassword: String): ParentProfile? =
+        synchronized(lock) {
+            if (isPaired()) return null
+            val expected = prefs.getString(KEY_PAIRING_CODE, "").orEmpty()
+            if (expected.length != 6) return null
+            if (!MessageDigest.isEqual(
+                    pairingCodeInput.trim().toByteArray(Charsets.UTF_8),
+                    expected.toByteArray(Charsets.UTF_8)
+                )
+            ) return null
+            if (newPassword.length < 4) return null
 
-        val salt = ByteArray(16)
-        secureRandom.nextBytes(salt)
-        val hash = pbkdf2(newPassword, salt)
+            val cleanName = sanitizeName(parentName, "Parent 1")
+            val created = buildStoredParent(cleanName, newPassword)
+            saveParentsInternal(listOf(created))
+            prefs.edit()
+                .putBoolean(KEY_PAIRED, true)
+                .remove(KEY_PAIRING_CODE)
+                .commit()
 
+            addLogInternal("info", "$cleanName paired phone & enabled protection")
+            return created.toProfile()
+        }
+
+    fun authenticateParent(parentId: String, password: String): ParentProfile? = synchronized(lock) {
+        if (password.isEmpty()) return null
+        val parents = readParentsInternal()
+        if (parents.isEmpty()) return null
+
+        val target = if (parentId.isNotBlank()) {
+            parents.firstOrNull { it.id == parentId } ?: return null
+        } else {
+            // Legacy convenience: match any parent if only 1 or id omitted
+            return parents.firstOrNull { checkPassword(it, password) }?.toProfile()
+        }
+        return if (checkPassword(target, password)) target.toProfile() else null
+    }
+
+    fun addParentDirectly(name: String, password: String, actorName: String): ParentProfile? =
+        synchronized(lock) {
+            val parents = readParentsInternal().toMutableList()
+            if (parents.size >= MAX_PARENTS) return null
+            if (password.length < 4) return null
+            val cleanName = sanitizeName(name, "Parent ${parents.size + 1}")
+            if (parents.any { it.name.equals(cleanName, ignoreCase = true) }) return null
+
+            val created = buildStoredParent(cleanName, password)
+            parents.add(created)
+            saveParentsInternal(parents)
+            addLogInternal("settings", "$actorName added $cleanName as a parent")
+            return created.toProfile()
+        }
+
+    fun generateInviteCode(actorName: String): Pair<String, Long> = synchronized(lock) {
+        val code = String.format(Locale.US, "%06d", secureRandom.nextInt(1_000_000))
+        val expiresAt = System.currentTimeMillis() + INVITE_TTL_MS
         prefs.edit()
-            .putBoolean(KEY_PAIRED, true)
-            .putString(KEY_PWD_SALT, salt.toHex())
-            .putString(KEY_PWD_HASH, hash.toHex())
-            .remove(KEY_PAIRING_CODE)
+            .putString(KEY_INVITE_CODE, code)
+            .putLong(KEY_INVITE_EXPIRES, expiresAt)
             .commit()
+        addLogInternal("settings", "$actorName created a 15-min invite code for another parent")
+        code to expiresAt
+    }
 
-        addLogInternal("info", "Parent phone paired successfully")
+    fun getActiveInvite(): Pair<String, Long>? = synchronized(lock) {
+        val code = prefs.getString(KEY_INVITE_CODE, "").orEmpty()
+        val exp = prefs.getLong(KEY_INVITE_EXPIRES, 0L)
+        if (code.length == 6 && exp > System.currentTimeMillis()) {
+            code to exp
+        } else {
+            if (code.isNotEmpty()) {
+                prefs.edit().remove(KEY_INVITE_CODE).remove(KEY_INVITE_EXPIRES).apply()
+            }
+            null
+        }
+    }
+
+    fun joinWithInviteCode(inviteCodeInput: String, name: String, password: String): ParentProfile? =
+        synchronized(lock) {
+            val active = getActiveInvite() ?: return null
+            if (!MessageDigest.isEqual(
+                    inviteCodeInput.trim().toByteArray(Charsets.UTF_8),
+                    active.first.toByteArray(Charsets.UTF_8)
+                )
+            ) return null
+            val parents = readParentsInternal().toMutableList()
+            if (parents.size >= MAX_PARENTS) return null
+            if (password.length < 4) return null
+
+            val cleanName = sanitizeName(name, "Parent ${parents.size + 1}")
+            if (parents.any { it.name.equals(cleanName, ignoreCase = true) }) return null
+
+            val created = buildStoredParent(cleanName, password)
+            parents.add(created)
+            saveParentsInternal(parents)
+            // Single-use invite code cleared immediately
+            prefs.edit()
+                .remove(KEY_INVITE_CODE)
+                .remove(KEY_INVITE_EXPIRES)
+                .commit()
+
+            addLogInternal("info", "$cleanName joined as a parent using invite code")
+            return created.toProfile()
+        }
+
+    fun cancelInvite() = synchronized(lock) {
+        prefs.edit().remove(KEY_INVITE_CODE).remove(KEY_INVITE_EXPIRES).apply()
+    }
+
+    fun removeParent(targetId: String, actorName: String): Boolean = synchronized(lock) {
+        val parents = readParentsInternal().toMutableList()
+        if (parents.size <= 1) return false // Always keep at least one parent
+        val idx = parents.indexOfFirst { it.id == targetId }
+        if (idx < 0) return false
+        val removed = parents.removeAt(idx)
+        saveParentsInternal(parents)
+        addLogInternal("settings", "$actorName removed ${removed.name}")
         return true
     }
 
-    fun verifyPassword(password: String): Boolean = synchronized(lock) {
-        if (!isPaired() || password.isEmpty()) return false
-        val saltHex = prefs.getString(KEY_PWD_SALT, null) ?: return false
-        val hashHex = prefs.getString(KEY_PWD_HASH, null) ?: return false
-        val actual = pbkdf2(password, saltHex.fromHex())
-        return MessageDigest.isEqual(actual, hashHex.fromHex())
-    }
+    fun changePassword(parentId: String, currentPassword: String, newPassword: String): Boolean =
+        synchronized(lock) {
+            if (newPassword.length < 4) return false
+            val parents = readParentsInternal().toMutableList()
+            val idx = parents.indexOfFirst { it.id == parentId }
+            if (idx < 0) return false
+            val target = parents[idx]
+            if (!checkPassword(target, currentPassword)) return false
 
-    fun changePassword(currentPassword: String, newPassword: String): Boolean = synchronized(lock) {
-        if (!verifyPassword(currentPassword)) return false
-        if (newPassword.length < 4) return false
-        val salt = ByteArray(16)
-        secureRandom.nextBytes(salt)
-        val hash = pbkdf2(newPassword, salt)
-        prefs.edit()
-            .putString(KEY_PWD_SALT, salt.toHex())
-            .putString(KEY_PWD_HASH, hash.toHex())
-            .commit()
-        addLogInternal("settings", "Parent password changed")
-        return true
-    }
+            val salt = ByteArray(16)
+            secureRandom.nextBytes(salt)
+            val hash = pbkdf2(newPassword, salt)
+            parents[idx] = target.copy(saltHex = salt.toHex(), hashHex = hash.toHex())
+            saveParentsInternal(parents)
+            addLogInternal("settings", "${target.name} changed their password")
+            return true
+        }
 
-    fun unpairFromAuthenticatedParent() = synchronized(lock) {
+    fun unpairFromAuthenticatedParent(actorName: String) = synchronized(lock) {
         prefs.edit()
             .putBoolean(KEY_PAIRED, false)
+            .remove(KEY_PARENTS_JSON)
             .remove(KEY_PWD_HASH)
             .remove(KEY_PWD_SALT)
+            .remove(KEY_INVITE_CODE)
+            .remove(KEY_INVITE_EXPIRES)
             .commit()
         regeneratePairingCodeInternal()
-        addLogInternal("settings", "Device unpaired by parent — new setup code generated")
+        addLogInternal("settings", "Device unpaired by $actorName — new setup code generated")
+    }
+
+    private fun buildStoredParent(name: String, password: String): StoredParent {
+        val salt = ByteArray(16)
+        secureRandom.nextBytes(salt)
+        val hash = pbkdf2(password, salt)
+        return StoredParent(
+            id = UUID.randomUUID().toString().take(8),
+            name = name,
+            saltHex = salt.toHex(),
+            hashHex = hash.toHex(),
+            createdAtMs = System.currentTimeMillis()
+        )
+    }
+
+    private fun checkPassword(parent: StoredParent, password: String): Boolean {
+        val actual = pbkdf2(password, parent.saltHex.fromHex())
+        return MessageDigest.isEqual(actual, parent.hashHex.fromHex())
+    }
+
+    private fun sanitizeName(raw: String, fallback: String): String {
+        val cleaned = raw.trim().replace(Regex("\\s+"), " ").take(24)
+        return cleaned.ifBlank { fallback }
+    }
+
+    private fun readParentsInternal(): List<StoredParent> {
+        val raw = prefs.getString(KEY_PARENTS_JSON, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            val list = mutableListOf<StoredParent>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optString("id", "")
+                val name = obj.optString("name", "")
+                val salt = obj.optString("salt", "")
+                val hash = obj.optString("hash", "")
+                if (id.isNotBlank() && name.isNotBlank() && salt.isNotBlank() && hash.isNotBlank()) {
+                    list.add(StoredParent(id, name, salt, hash, obj.optLong("createdAtMs", 0L)))
+                }
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun saveParentsInternal(list: List<StoredParent>) {
+        val arr = JSONArray()
+        list.forEach { arr.put(it.toJson()) }
+        prefs.edit().putString(KEY_PARENTS_JSON, arr.toString()).commit()
     }
 
     // --- Monitored apps ---
@@ -168,10 +371,10 @@ class PrefsStore(context: Context) {
         prefs.getStringSet(KEY_MONITORED_APPS, emptySet())?.toSet() ?: emptySet()
     }
 
-    fun setMonitoredPackages(packages: Set<String>) = synchronized(lock) {
+    fun setMonitoredPackages(packages: Set<String>, actorName: String = "Parent") = synchronized(lock) {
         val cleaned = packages.filter { it.isNotBlank() && it != "com.screentime.firetv" }.toSet()
         prefs.edit().putStringSet(KEY_MONITORED_APPS, cleaned).apply()
-        addLogInternal("settings", "Updated monitored apps (${cleaned.size} selected)")
+        addLogInternal("settings", "$actorName updated monitored apps (${cleaned.size} selected)")
     }
 
     // --- Limits & config ---
@@ -220,14 +423,14 @@ class PrefsStore(context: Context) {
         bedtimeEnd: String? = null,
         dailyCapEnabled: Boolean? = null,
         dailyCapMinutes: Int? = null,
-        protectSettings: Boolean? = null
+        protectSettings: Boolean? = null,
+        actorName: String = "Parent"
     ) = synchronized(lock) {
         val editor = prefs.edit()
         sessionLimitMinutes?.let {
             val clamped = it.coerceIn(5, 360)
             val oldLimit = getSessionLimitMinutes()
             editor.putInt(KEY_SESSION_LIMIT_MIN, clamped)
-            // Keep budget sensible if limit changed while not locked
             if (!prefs.getBoolean(KEY_IS_LOCKED, false) && prefs.getInt(KEY_SESSION_BUDGET_SEC, oldLimit * 60) == oldLimit * 60) {
                 editor.putInt(KEY_SESSION_BUDGET_SEC, clamped * 60)
             }
@@ -240,13 +443,13 @@ class PrefsStore(context: Context) {
         dailyCapMinutes?.let { editor.putInt(KEY_DAILY_CAP_MIN, it.coerceIn(15, 720)) }
         protectSettings?.let { editor.putBoolean(KEY_PROTECT_SETTINGS, it) }
         editor.commit()
-        addLogInternal("settings", "Parent updated limits/settings")
+        addLogInternal("settings", "$actorName updated limits/settings")
     }
 
-    fun allowSettingsTemporarily(minutes: Int) = synchronized(lock) {
+    fun allowSettingsTemporarily(minutes: Int, actorName: String = "Parent") = synchronized(lock) {
         val until = System.currentTimeMillis() + minutes * 60_000L
         prefs.edit().putLong(KEY_SETTINGS_UNLOCK_UNTIL, until).apply()
-        addLogInternal("grant", "Settings unlocked for $minutes min")
+        addLogInternal("grant", "$actorName unlocked Settings for $minutes min")
     }
 
     // --- Runtime watch state ---
@@ -291,10 +494,7 @@ class PrefsStore(context: Context) {
         prefs.getString(KEY_PENDING_REQ_APP, "").orEmpty()
     }
 
-    fun saveCounters(
-        sessionWatchedSeconds: Int,
-        todayTotalSeconds: Int
-    ) = synchronized(lock) {
+    fun saveCounters(sessionWatchedSeconds: Int, todayTotalSeconds: Int) = synchronized(lock) {
         prefs.edit()
             .putInt(KEY_SESSION_WATCHED_SEC, sessionWatchedSeconds)
             .putInt(KEY_TODAY_TOTAL_SEC, todayTotalSeconds)
@@ -308,48 +508,48 @@ class PrefsStore(context: Context) {
             .commit()
     }
 
-    fun grantExtraMinutes(minutes: Int, currentWatchedSec: Int) = synchronized(lock) {
-        val currentBudget = getSessionBudgetSeconds()
-        val wasLocked = isLocked()
-        val addSec = minutes * 60
-        // If locked or already out of time, give a fresh window from current watched seconds
-        val newBudget = if (wasLocked || currentWatchedSec >= currentBudget) {
-            currentWatchedSec + addSec
-        } else {
-            currentBudget + addSec
+    fun grantExtraMinutes(minutes: Int, currentWatchedSec: Int, actorName: String = "Parent") =
+        synchronized(lock) {
+            val currentBudget = getSessionBudgetSeconds()
+            val wasLocked = isLocked()
+            val addSec = minutes * 60
+            val newBudget = if (wasLocked || currentWatchedSec >= currentBudget) {
+                currentWatchedSec + addSec
+            } else {
+                currentBudget + addSec
+            }
+            prefs.edit()
+                .putInt(KEY_SESSION_WATCHED_SEC, currentWatchedSec)
+                .putInt(KEY_SESSION_BUDGET_SEC, newBudget)
+                .putBoolean(KEY_IS_LOCKED, false)
+                .putString(KEY_LOCK_REASON, "")
+                .putBoolean(KEY_PENDING_REQ, false)
+                .commit()
+            val label = if (minutes == 60) "1 hour" else "$minutes min"
+            addLogInternal("grant", "$actorName granted +$label")
         }
-        prefs.edit()
-            .putInt(KEY_SESSION_WATCHED_SEC, currentWatchedSec)
-            .putInt(KEY_SESSION_BUDGET_SEC, newBudget)
-            .putBoolean(KEY_IS_LOCKED, false)
-            .putString(KEY_LOCK_REASON, "")
-            .putBoolean(KEY_PENDING_REQ, false)
-            .commit()
-        val label = if (minutes == 60) "1 hour" else "$minutes min"
-        addLogInternal("grant", "Parent granted +$label")
-    }
 
-    fun grantRestOfDay() = synchronized(lock) {
+    fun grantRestOfDay(actorName: String = "Parent") = synchronized(lock) {
         prefs.edit()
             .putBoolean(KEY_UNLOCKED_TODAY, true)
             .putBoolean(KEY_IS_LOCKED, false)
             .putString(KEY_LOCK_REASON, "")
             .putBoolean(KEY_PENDING_REQ, false)
             .commit()
-        addLogInternal("grant", "Parent unlocked for rest of day")
+        addLogInternal("grant", "$actorName unlocked for rest of day")
     }
 
-    fun lockNow() = synchronized(lock) {
+    fun lockNow(actorName: String = "Parent") = synchronized(lock) {
         prefs.edit()
             .putBoolean(KEY_UNLOCKED_TODAY, false)
             .putBoolean(KEY_IS_LOCKED, true)
             .putString(KEY_LOCK_REASON, "manual")
             .putBoolean(KEY_PENDING_REQ, false)
             .commit()
-        addLogInternal("lock", "Locked manually by parent")
+        addLogInternal("lock", "$actorName locked screen manually")
     }
 
-    fun resetSessionTimer() = synchronized(lock) {
+    fun resetSessionTimer(actorName: String = "Parent") = synchronized(lock) {
         val limitSec = getSessionLimitMinutes() * 60
         prefs.edit()
             .putInt(KEY_SESSION_WATCHED_SEC, 0)
@@ -359,7 +559,7 @@ class PrefsStore(context: Context) {
             .putString(KEY_LOCK_REASON, "")
             .putBoolean(KEY_PENDING_REQ, false)
             .commit()
-        addLogInternal("grant", "Session timer reset (${getSessionLimitMinutes()} min)")
+        addLogInternal("grant", "$actorName reset session timer (${getSessionLimitMinutes()} min)")
     }
 
     fun resetForNewDay(newDate: String) = synchronized(lock) {
@@ -386,10 +586,11 @@ class PrefsStore(context: Context) {
         addLogInternal("request", "Kid asked for more time ($appLabel)")
     }
 
-    fun dismissPendingRequest() = synchronized(lock) {
+    fun dismissPendingRequest(actorName: String = "Parent") = synchronized(lock) {
         prefs.edit()
             .putBoolean(KEY_PENDING_REQ, false)
             .apply()
+        addLogInternal("info", "$actorName dismissed time request")
     }
 
     // --- Activity Logs ---

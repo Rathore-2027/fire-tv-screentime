@@ -5,7 +5,8 @@ Automatically tracks YouTube watching time on your Amazon Fire TV Stick and bloc
 ## Features
 
 - **YouTube auto-detected** (`com.amazon.firetv.youtube`, `com.google.android.youtube.tv`, YouTube Kids, SmartTube) — plus toggle any other installed app from your phone.
-- **Phone-Only Parent Approval**: After 1 hour, the TV displays a friendly *"Time's Up!"* lock screen with a QR code. Kids can press **"Ask Parent for More Time"** or **"Go to Home Screen"**, with no PIN pad on TV.
+- **Both Parents Supported (e.g. Mom & Dad):** Each parent gets their own named profile and separate PBKDF2 password, both phones stay signed in at the same time, and you can add the second parent with a **15-minute single-use invite code** (or directly). The TV banner and Activity log show who approved time (e.g., *"Mom added +30 minutes!"*).
+- **Phone-Only Parent Approval (no PIN on TV):** After 1 hour, the TV displays a friendly *"Time's Up!"* lock screen with a QR code. Kids can press **"Ask Parent for More Time"** or **"Go to Home Screen"**, with no PIN pad on TV.
 - **One-Tap Actions on Your Phone**: `+30 min`, `+1 hour`, `Unlock Rest of Day`, `Lock Now`, `Reset Session Timer`.
 - **Anti-Bypass**:
   - Watch time & lock state persist across reboots/unplugging.

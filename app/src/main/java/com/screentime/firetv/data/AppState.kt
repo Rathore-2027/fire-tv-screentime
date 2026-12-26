@@ -3,6 +3,23 @@ package com.screentime.firetv.data
 import org.json.JSONArray
 import org.json.JSONObject
 
+data class ParentProfile(
+    val id: String,
+    val name: String,
+    val createdAtMs: Long
+) {
+    fun toPublicJson(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("name", name)
+    }
+
+    fun toDetailJson(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("name", name)
+        put("createdAtMs", createdAtMs)
+    }
+}
+
 data class LogEntry(
     val timestampMs: Long,
     val type: String, // "info", "lock", "grant", "request", "settings", "warning"
@@ -69,6 +86,7 @@ data class MonitorSnapshot(
     val serverIp: String,
     val serverPort: Int,
     val isPaired: Boolean,
+    val parentCount: Int,
     val recentLogs: List<LogEntry>
 ) {
     val sessionRemainingSeconds: Int
@@ -101,6 +119,7 @@ data class MonitorSnapshot(
         put("pendingRequestTimeMs", pendingRequestTimeMs)
         put("pendingRequestApp", pendingRequestApp)
         put("monitoredCount", monitoredPackages.size)
+        put("parentCount", parentCount)
         put("hasUsagePermission", hasUsagePermission)
         put("hasOverlayPermission", hasOverlayPermission)
         put("serverUrl", if (serverIp.isNotBlank()) "http://$serverIp:$serverPort" else "")

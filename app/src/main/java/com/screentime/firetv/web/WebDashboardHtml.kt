@@ -2,7 +2,8 @@ package com.screentime.firetv.web
 
 /**
  * Self-contained mobile-first web dashboard served directly from the Fire TV Stick.
- * Zero external CDN dependencies so it loads instantly over home Wi-Fi.
+ * Supports multiple parents (e.g. Mom & Dad) with individual names, passwords,
+ * simultaneous sessions, and single-use 15-minute invite codes.
  */
 object WebDashboardHtml {
     val HTML: String = """
@@ -27,7 +28,6 @@ object WebDashboardHtml {
   --amber-bg: rgba(245,158,11,0.15);
   --red: #f43f5e;
   --red-bg: rgba(244,63,94,0.15);
-  --purple: #a78bfa;
   --radius: 18px;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -62,9 +62,9 @@ header.top {
   margin-bottom: 14px;
   box-shadow: 0 10px 30px rgba(0,0,0,0.25);
 }
-.auth-card { margin-top: 38px; padding: 26px 20px; }
+.auth-card { margin-top: 32px; padding: 26px 20px; }
 .auth-card h2 { margin: 8px 0 6px; font-size: 22px; }
-.auth-card p { margin: 0 0 20px; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.auth-card p { margin: 0 0 18px; color: var(--muted); font-size: 14px; line-height: 1.5; }
 label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; font-weight: 500; }
 input[type="text"], input[type="password"], input[type="number"], input[type="time"] {
   width: 100%;
@@ -89,6 +89,7 @@ input:focus { border-color: var(--accent); }
 .btn:active { transform: scale(0.97); }
 .btn:disabled { opacity: 0.55; cursor: not-allowed; }
 .btn-block { width: 100%; }
+.btn-sm { padding: 7px 12px; font-size: 12px; border-radius: 10px; }
 .btn-primary { background: linear-gradient(135deg, #0ea5e9, #6366f1); }
 .btn-green { background: #059669; }
 .btn-emerald { background: linear-gradient(135deg, #10b981, #059669); }
@@ -121,9 +122,7 @@ input:focus { border-color: var(--accent); }
 .pill-red { background: var(--red-bg); color: #fda4af; }
 .pill-amber { background: var(--amber-bg); color: #fcd34d; }
 .pill-blue { background: rgba(56,189,248,0.16); color: #7dd3fc; }
-.ring-box {
-  display: flex; flex-direction: column; align-items: center; padding: 10px 0 6px;
-}
+.ring-box { display: flex; flex-direction: column; align-items: center; padding: 10px 0 6px; }
 .ring-wrap { position: relative; width: 190px; height: 190px; }
 .ring-wrap svg { transform: rotate(-90deg); width: 190px; height: 190px; }
 .ring-center {
@@ -132,9 +131,7 @@ input:focus { border-color: var(--accent); }
 }
 .ring-time { font-size: 36px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; }
 .ring-sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
-.stats-row {
-  display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px;
-}
+.stats-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
 .stat {
   background: var(--bg); border: 1px solid var(--border); border-radius: 14px;
   padding: 12px; text-align: center;
@@ -143,17 +140,37 @@ input:focus { border-color: var(--accent); }
 .stat .lbl { font-size: 12px; color: var(--muted); margin-top: 2px; }
 .actions-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
 .actions-sub { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.app-row {
+.app-row, .parent-row {
   display: flex; align-items: center; justify-content: space-between;
   padding: 12px 0; border-bottom: 1px solid rgba(38,53,84,0.65);
 }
-.app-row:last-child { border-bottom: none; }
+.app-row:last-child, .parent-row:last-child { border-bottom: none; }
 .app-info { min-width: 0; padding-right: 12px; }
 .app-name { font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
 .app-pkg { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .badge-yt {
   background: rgba(239,68,68,0.2); color: #fca5a5;
   font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 6px;
+}
+.badge-you {
+  background: rgba(56,189,248,0.18); color: #7dd3fc;
+  font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 6px;
+}
+.parent-picker { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.parent-pill {
+  flex: 1; min-width: 90px;
+  background: var(--bg); border: 1.5px solid var(--border); color: var(--text);
+  border-radius: 12px; padding: 11px 12px; font-size: 15px; font-weight: 600;
+  cursor: pointer; text-align: center;
+}
+.parent-pill.active { background: rgba(14,165,233,0.18); border-color: #38bdf8; color: #bae6fd; }
+.invite-box {
+  background: var(--bg); border: 1px dashed #38bdf8; border-radius: 14px;
+  padding: 14px; text-align: center; margin: 10px 0 12px;
+}
+.invite-code {
+  font-size: 30px; font-weight: 800; letter-spacing: 0.25em; color: #38bdf8;
+  margin: 4px 0;
 }
 .switch { position: relative; width: 50px; height: 28px; flex-shrink: 0; }
 .switch input { opacity: 0; width: 0; height: 0; }
@@ -213,25 +230,31 @@ nav.tabs button.active { color: var(--accent); }
 .sec-title { font-size: 15px; font-weight: 700; margin: 0 0 10px; }
 .divider { height: 1px; background: var(--border); margin: 14px 0; }
 .muted { color: var(--muted); font-size: 13px; }
+.link-btn {
+  background: none; border: none; color: var(--accent); font-size: 13px;
+  font-weight: 600; cursor: pointer; padding: 10px 0 0; display: block; margin: 0 auto;
+}
 </style>
 </head>
 <body>
 <div id="toast" class="toast hidden"></div>
 
 <div class="wrap">
-  <!-- FIRST-TIME SETUP VIEW -->
+  <!-- FIRST-TIME SETUP VIEW (Parent #1) -->
   <div id="pairView" class="card auth-card hidden">
     <div class="logo">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2"><path d="M12 2l7 4v6c0 5-3.5 9.5-7 10-3.5-.5-7-5-7-10V6l7-4z"/></svg>
     </div>
     <h2>Set Up Parent Control</h2>
-    <p>Enter the 6-digit setup code currently shown on your Fire TV screen and choose a parent password. Kids will never see or enter this password on the TV.</p>
+    <p>Enter the 6-digit setup code on your Fire TV screen. You can add the other parent (Mom/Dad) right after setup.</p>
     <div id="pairErr" class="err hidden"></div>
+    <label for="pairName">Your Name (e.g. Mom or Dad)</label>
+    <input id="pairName" type="text" maxlength="24" placeholder="Mom">
     <label for="pairCode">6-Digit TV Setup Code</label>
     <input id="pairCode" class="code-input" type="text" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="one-time-code">
-    <label for="pairPass">Create Parent Password / PIN (min 4 chars)</label>
+    <label for="pairPass">Create Your Password / PIN (min 4 chars)</label>
     <input id="pairPass" type="password" placeholder="Choose a secret password">
-    <label for="pairPass2">Confirm Parent Password</label>
+    <label for="pairPass2">Confirm Password</label>
     <input id="pairPass2" type="password" placeholder="Re-enter password">
     <button class="btn btn-primary btn-block" onclick="submitPair()">Pair Phone & Enable Protection</button>
   </div>
@@ -242,11 +265,31 @@ nav.tabs button.active { color: var(--accent); }
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
     </div>
     <h2>Parent Sign In</h2>
-    <p>Enter your parent password to approve extra Fire TV screen time or adjust limits.</p>
+    <p>Select your name and enter your password to approve extra Fire TV screen time.</p>
     <div id="loginErr" class="err hidden"></div>
-    <label for="loginPass">Parent Password</label>
-    <input id="loginPass" type="password" placeholder="Enter password" onkeydown="if(event.key==='Enter') submitLogin()">
+    <div id="parentPicker" class="parent-picker hidden"></div>
+    <label for="loginPass">Password</label>
+    <input id="loginPass" type="password" placeholder="Enter your password" onkeydown="if(event.key==='Enter') submitLogin()">
     <button class="btn btn-primary btn-block" onclick="submitLogin()">Unlock Parent Dashboard</button>
+    <button id="btnShowJoin" class="link-btn hidden" onclick="showJoinView()">Have an invite code? Join as 2nd Parent</button>
+  </div>
+
+  <!-- SECOND PARENT INVITE JOIN VIEW -->
+  <div id="joinView" class="card auth-card hidden">
+    <div class="logo">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg>
+    </div>
+    <h2>Join as 2nd Parent</h2>
+    <p>Enter the 6-digit invite code shared by the other parent and create your own private password.</p>
+    <div id="joinErr" class="err hidden"></div>
+    <label for="joinName">Your Name (e.g. Dad or Mom)</label>
+    <input id="joinName" type="text" maxlength="24" placeholder="Dad">
+    <label for="joinCode">6-Digit Invite Code</label>
+    <input id="joinCode" class="code-input" type="text" inputmode="numeric" maxlength="6" placeholder="000000">
+    <label for="joinPass">Create Your Own Password (min 4 chars)</label>
+    <input id="joinPass" type="password" placeholder="Choose a secret password">
+    <button class="btn btn-primary btn-block" onclick="submitJoin()">Join & Sign In</button>
+    <button class="link-btn" onclick="boot()">Back to Sign In</button>
   </div>
 
   <!-- MAIN AUTHENTICATED APP -->
@@ -333,8 +376,32 @@ nav.tabs button.active { color: var(--accent); }
       </div>
     </section>
 
-    <!-- TAB 3: LIMITS & SETTINGS -->
+    <!-- TAB 3: LIMITS, PARENTS & SETTINGS -->
     <section id="tabLimits" class="hidden">
+      <!-- BOTH PARENTS CARD -->
+      <div class="card">
+        <div class="sec-title">Parents (Both Phones Can Control)</div>
+        <p class="muted" style="margin:0 0 8px">Add both Mom &amp; Dad with separate passwords. Both stay signed in at the same time, and the Activity log shows who approved time.</p>
+        <div id="parentsList"><div class="muted">Loading parents...</div></div>
+
+        <div id="activeInviteBox" class="invite-box hidden">
+          <div class="muted">2nd Parent Invite Code (valid 15 min)</div>
+          <div id="inviteCodeVal" class="invite-code">------</div>
+          <div class="muted" style="margin-bottom:10px">On the other phone, open this same URL and tap <strong>Join as 2nd Parent</strong>.</div>
+          <button class="btn btn-ghost btn-sm" onclick="cancelInvite()">Cancel Invite</button>
+        </div>
+
+        <button class="btn btn-primary btn-block" style="margin-top:10px" onclick="createInvite()">Generate Invite Code for Other Parent</button>
+
+        <div class="divider"></div>
+        <div class="muted" style="margin-bottom:8px"><strong>Or add directly right here:</strong></div>
+        <label for="addParentName">Name (e.g. Dad or Mom)</label>
+        <input id="addParentName" type="text" maxlength="24" placeholder="Dad">
+        <label for="addParentPass">Temporary Password (min 4 chars)</label>
+        <input id="addParentPass" type="password" placeholder="Choose a password">
+        <button class="btn btn-block" onclick="addParentDirect()">+ Add Parent Account</button>
+      </div>
+
       <div class="card">
         <div class="sec-title">Watch Limit Per Session</div>
         <div class="chip-row" id="limitChips">
@@ -396,18 +463,18 @@ nav.tabs button.active { color: var(--accent); }
         </div>
         <button id="btnUnlockSettings" class="btn btn-amber btn-block" style="margin-bottom:12px" onclick="doAction('allow_settings_10','Settings unlocked for 10 min')">Allow Settings for 10 Minutes</button>
 
-        <button class="btn btn-primary btn-block" onclick="saveSettings()">Save Limits & Schedule</button>
+        <button class="btn btn-primary btn-block" onclick="saveSettings()">Save Limits &amp; Schedule</button>
       </div>
 
       <div class="card">
-        <div class="sec-title">Security</div>
+        <div class="sec-title">Your Account Security</div>
         <label for="inpOldPwd">Current Password</label>
         <input id="inpOldPwd" type="password" placeholder="Current password">
         <label for="inpNewPwd">New Password</label>
         <input id="inpNewPwd" type="password" placeholder="New password (min 4 chars)">
-        <button class="btn btn-block" style="margin-bottom:12px" onclick="changePassword()">Change Parent Password</button>
+        <button class="btn btn-block" style="margin-bottom:12px" onclick="changePassword()">Change My Password</button>
         <div class="divider"></div>
-        <button class="btn btn-red btn-block" onclick="unpairDevice()">Unpair Phone & Reset Setup Code</button>
+        <button class="btn btn-red btn-block" onclick="unpairDevice()">Unpair All Phones &amp; Reset Setup</button>
       </div>
     </section>
 
@@ -442,6 +509,9 @@ nav.tabs button.active { color: var(--accent); }
 
 <script>
 var csrfToken = '';
+var currentParentId = '';
+var currentParentName = '';
+var selectedLoginParentId = '';
 var pollTimer = null;
 var limitsLoadedOnce = false;
 
@@ -452,7 +522,7 @@ function showToast(msg) {
   t.textContent = msg;
   t.classList.remove('hidden');
   clearTimeout(window._toastT);
-  window._toastT = setTimeout(function() { t.classList.add('hidden'); }, 2400);
+  window._toastT = setTimeout(function() { t.classList.add('hidden'); }, 2600);
 }
 
 function api(path, opts) {
@@ -469,27 +539,69 @@ function api(path, opts) {
   });
 }
 
+function hideAllAuth() {
+  el('pairView').classList.add('hidden');
+  el('loginView').classList.add('hidden');
+  el('joinView').classList.add('hidden');
+  el('appView').classList.add('hidden');
+  el('bottomNav').classList.add('hidden');
+}
+
 function boot() {
   api('/api/boot').then(function(res) {
     if (!res.ok) return;
+    hideAllAuth();
     if (res.data.authenticated) {
       csrfToken = res.data.csrfToken || '';
+      currentParentId = res.data.currentParentId || '';
+      currentParentName = res.data.currentParentName || '';
       showApp();
     } else if (!res.data.paired) {
       el('pairView').classList.remove('hidden');
-      el('loginView').classList.add('hidden');
-      el('appView').classList.add('hidden');
-      el('bottomNav').classList.add('hidden');
     } else {
+      renderLoginPicker(res.data.parents || []);
+      el('btnShowJoin').classList.toggle('hidden', !res.data.inviteActive);
       el('loginView').classList.remove('hidden');
-      el('pairView').classList.add('hidden');
-      el('appView').classList.add('hidden');
-      el('bottomNav').classList.add('hidden');
     }
   });
 }
 
+function renderLoginPicker(parents) {
+  var box = el('parentPicker');
+  if (!parents.length) {
+    box.classList.add('hidden');
+    selectedLoginParentId = '';
+    return;
+  }
+  if (!selectedLoginParentId || !parents.some(function(p) { return p.id === selectedLoginParentId; })) {
+    selectedLoginParentId = parents[0].id;
+  }
+  var html = '';
+  for (var i = 0; i < parents.length; i++) {
+    var p = parents[i];
+    var cls = p.id === selectedLoginParentId ? 'parent-pill active' : 'parent-pill';
+    html += '<button type="button" class="' + cls + '" onclick="pickLoginParent(\'' + escapeHtml(p.id) + '\')">' + escapeHtml(p.name) + '</button>';
+  }
+  box.innerHTML = html;
+  box.classList.remove('hidden');
+}
+
+function pickLoginParent(id) {
+  selectedLoginParentId = id;
+  var btns = document.querySelectorAll('#parentPicker .parent-pill');
+  api('/api/boot').then(function(res) {
+    if (res.ok) renderLoginPicker(res.data.parents || []);
+  });
+}
+
+function showJoinView() {
+  hideAllAuth();
+  el('joinErr').classList.add('hidden');
+  el('joinView').classList.remove('hidden');
+}
+
 function submitPair() {
+  var name = el('pairName').value.trim() || 'Parent 1';
   var code = el('pairCode').value.trim();
   var p1 = el('pairPass').value;
   var p2 = el('pairPass2').value;
@@ -511,7 +623,7 @@ function submitPair() {
   }
   api('/api/pair', {
     method: 'POST',
-    body: JSON.stringify({ code: code, password: p1 })
+    body: JSON.stringify({ name: name, code: code, password: p1 })
   }).then(function(res) {
     if (!res.ok) {
       el('pairErr').textContent = res.data.error || 'Pairing failed.';
@@ -519,8 +631,47 @@ function submitPair() {
       return;
     }
     csrfToken = res.data.csrfToken || '';
+    currentParentId = res.data.currentParentId || '';
+    currentParentName = res.data.currentParentName || name;
     showApp();
-    showToast('Paired! Your Fire TV is now protected.');
+    showToast('Paired! Welcome, ' + currentParentName);
+  });
+}
+
+function submitJoin() {
+  var name = el('joinName').value.trim();
+  var code = el('joinCode').value.trim();
+  var pwd = el('joinPass').value;
+  el('joinErr').classList.add('hidden');
+  if (!name) {
+    el('joinErr').textContent = 'Enter your name (e.g. Mom or Dad).';
+    el('joinErr').classList.remove('hidden');
+    return;
+  }
+  if (code.length !== 6) {
+    el('joinErr').textContent = 'Enter the 6-digit invite code.';
+    el('joinErr').classList.remove('hidden');
+    return;
+  }
+  if (pwd.length < 4) {
+    el('joinErr').textContent = 'Password must be at least 4 characters.';
+    el('joinErr').classList.remove('hidden');
+    return;
+  }
+  api('/api/parents/join', {
+    method: 'POST',
+    body: JSON.stringify({ name: name, code: code, password: pwd })
+  }).then(function(res) {
+    if (!res.ok) {
+      el('joinErr').textContent = res.data.error || 'Could not join.';
+      el('joinErr').classList.remove('hidden');
+      return;
+    }
+    csrfToken = res.data.csrfToken || '';
+    currentParentId = res.data.currentParentId || '';
+    currentParentName = res.data.currentParentName || name;
+    showApp();
+    showToast('Welcome, ' + currentParentName + '!');
   });
 }
 
@@ -529,7 +680,7 @@ function submitLogin() {
   el('loginErr').classList.add('hidden');
   api('/api/login', {
     method: 'POST',
-    body: JSON.stringify({ password: p })
+    body: JSON.stringify({ parentId: selectedLoginParentId, password: p })
   }).then(function(res) {
     if (!res.ok) {
       el('loginErr').textContent = res.data.error || 'Wrong password.';
@@ -537,6 +688,8 @@ function submitLogin() {
       return;
     }
     csrfToken = res.data.csrfToken || '';
+    currentParentId = res.data.currentParentId || '';
+    currentParentName = res.data.currentParentName || '';
     el('loginPass').value = '';
     showApp();
   });
@@ -546,14 +699,15 @@ function logout() {
   api('/api/logout', { method: 'POST', body: '{}' }).then(function() {
     clearInterval(pollTimer);
     csrfToken = '';
+    currentParentId = '';
+    currentParentName = '';
     limitsLoadedOnce = false;
     boot();
   });
 }
 
 function showApp() {
-  el('pairView').classList.add('hidden');
-  el('loginView').classList.add('hidden');
+  hideAllAuth();
   el('appView').classList.remove('hidden');
   el('bottomNav').classList.remove('hidden');
   refreshStatus();
@@ -567,6 +721,7 @@ function switchTab(name) {
     el('nav' + t).classList.toggle('active', t === name);
   });
   if (name === 'Apps') loadApps();
+  if (name === 'Limits') loadParents();
 }
 
 function fmtClock(sec) {
@@ -593,8 +748,8 @@ function refreshStatus() {
     }
     if (!res.ok) return;
     var d = res.data;
+    if (d.currentParentName) currentParentName = d.currentParentName;
 
-    // Permissions check warning
     var missing = [];
     if (!d.hasUsagePermission) missing.push('Usage Access');
     if (!d.hasOverlayPermission) missing.push('Display Over Other Apps');
@@ -605,7 +760,6 @@ function refreshStatus() {
       el('permWarning').classList.add('hidden');
     }
 
-    // Pending kid request banner
     if (d.pendingRequest) {
       el('reqBannerText').textContent = 'Asked for extra time on ' + (d.pendingRequestApp || 'YouTube') + '.';
       el('reqBanner').classList.remove('hidden');
@@ -613,7 +767,6 @@ function refreshStatus() {
       el('reqBanner').classList.add('hidden');
     }
 
-    // Status pill & ring
     var pill = el('statusPill');
     var arc = el('ringArc');
     var circ = 502.65;
@@ -651,9 +804,8 @@ function refreshStatus() {
     el('fgAppBadge').textContent = d.isScreenInteractive ? (d.currentForegroundLabel || 'Home') : 'TV Asleep';
     el('statSession').textContent = fmtDur(d.sessionWatchedSeconds) + ' / ' + fmtDur(d.sessionBudgetSeconds);
     el('statToday').textContent = fmtDur(d.todayTotalSeconds);
-    el('hdrSub').textContent = d.monitoredCount + ' app(s) limited';
+    el('hdrSub').textContent = (currentParentName ? 'Signed in as ' + currentParentName + ' • ' : '') + d.monitoredCount + ' app(s)';
 
-    // Populate Limits form once so edits aren't overwritten while typing
     if (!limitsLoadedOnce) {
       limitsLoadedOnce = true;
       setLimitVal(d.sessionLimitMinutes);
@@ -668,16 +820,102 @@ function refreshStatus() {
       el('chkProtectSettings').checked = d.protectSettings;
     }
 
-    // Settings unlock button visibility
     el('btnUnlockSettings').classList.toggle('hidden', !d.protectSettings);
-    if (d.settingsTempUnlockActive) {
-      el('btnUnlockSettings').textContent = 'Settings Unlocked (temp active)';
-    } else {
-      el('btnUnlockSettings').textContent = 'Allow Settings for 10 Minutes';
-    }
+    el('btnUnlockSettings').textContent = d.settingsTempUnlockActive
+      ? 'Settings Unlocked (temp active)'
+      : 'Allow Settings for 10 Minutes';
 
-    // Render logs
     renderLogs(d.logs || []);
+  });
+}
+
+function loadParents() {
+  api('/api/parents').then(function(res) {
+    if (!res.ok) return;
+    var list = res.data.parents || [];
+    var myId = res.data.currentParentId || currentParentId;
+    var box = el('parentsList');
+    var html = '';
+    for (var i = 0; i < list.length; i++) {
+      var p = list[i];
+      var isMe = p.id === myId;
+      var badge = isMe ? '<span class="badge-you">You</span>' : '';
+      var rmBtn = (list.length > 1)
+        ? '<button class="btn btn-ghost btn-sm" onclick="removeParent(\'' + escapeHtml(p.id) + '\',\'' + escapeHtml(p.name) + '\')">Remove</button>'
+        : '<span class="muted" style="font-size:11px">Primary</span>';
+      html += '<div class="parent-row"><div class="app-info"><div class="app-name">' + escapeHtml(p.name) + badge + '</div></div>' + rmBtn + '</div>';
+    }
+    box.innerHTML = html || '<div class="muted">No parents found.</div>';
+
+    if (res.data.inviteCode) {
+      el('inviteCodeVal').textContent = res.data.inviteCode.substring(0, 3) + ' ' + res.data.inviteCode.substring(3);
+      el('activeInviteBox').classList.remove('hidden');
+    } else {
+      el('activeInviteBox').classList.add('hidden');
+    }
+  });
+}
+
+function createInvite() {
+  api('/api/parents/invite', { method: 'POST', body: '{}' }).then(function(res) {
+    if (res.ok) {
+      showToast('Invite code generated (valid 15 min)');
+      loadParents();
+    } else {
+      showToast(res.data.error || 'Could not create invite');
+    }
+  });
+}
+
+function cancelInvite() {
+  api('/api/parents/invite/cancel', { method: 'POST', body: '{}' }).then(function() {
+    loadParents();
+    showToast('Invite canceled');
+  });
+}
+
+function addParentDirect() {
+  var name = el('addParentName').value.trim();
+  var pwd = el('addParentPass').value;
+  if (!name) {
+    showToast('Enter a parent name');
+    return;
+  }
+  if (pwd.length < 4) {
+    showToast('Password must be at least 4 characters');
+    return;
+  }
+  api('/api/parents/add', {
+    method: 'POST',
+    body: JSON.stringify({ name: name, password: pwd })
+  }).then(function(res) {
+    if (res.ok) {
+      el('addParentName').value = '';
+      el('addParentPass').value = '';
+      showToast(name + ' added as a parent!');
+      loadParents();
+    } else {
+      showToast(res.data.error || 'Could not add parent');
+    }
+  });
+}
+
+function removeParent(id, name) {
+  if (!confirm('Remove ' + name + ' from parent access?')) return;
+  api('/api/parents/remove', {
+    method: 'POST',
+    body: JSON.stringify({ parentId: id })
+  }).then(function(res) {
+    if (res.ok) {
+      showToast('Removed ' + name);
+      if (id === currentParentId) {
+        logout();
+      } else {
+        loadParents();
+      }
+    } else {
+      showToast(res.data.error || 'Cannot remove parent');
+    }
   });
 }
 
@@ -824,11 +1062,13 @@ function changePassword() {
 }
 
 function unpairDevice() {
-  if (!confirm('Unpair this phone? A new 6-digit setup code will appear on the TV screen.')) return;
+  if (!confirm('Unpair all parent phones? A new 6-digit setup code will appear on the TV screen.')) return;
   api('/api/unpair', { method: 'POST', body: '{}' }).then(function(res) {
     if (res.ok) {
       clearInterval(pollTimer);
       csrfToken = '';
+      currentParentId = '';
+      currentParentName = '';
       limitsLoadedOnce = false;
       boot();
     }

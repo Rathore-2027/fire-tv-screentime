@@ -129,7 +129,7 @@ class MonitorService : Service() {
             store = store,
             snapshotProvider = { buildSnapshot() },
             appsProvider = { getInstalledApps() },
-            onAction = { action -> handleParentAction(action) }
+            onAction = { action, actorName -> handleParentAction(action, actorName) }
         ).also { it.start() }
     }
 
@@ -314,31 +314,31 @@ class MonitorService : Service() {
         }
     }
 
-    private fun handleParentAction(action: String) {
+    private fun handleParentAction(action: String, actorName: String = "Parent") {
         handler.post {
             when (action) {
                 "grant_30" -> {
-                    store.grantExtraMinutes(30, sessionWatchedSeconds)
+                    store.grantExtraMinutes(30, sessionWatchedSeconds, actorName)
                     warningShownForBudget = -1
                     oneMinWarningShownForBudget = -1
                     overlayManager.hideLockScreen()
-                    overlayManager.showWarningBanner("✅ Parent added +30 minutes!", 5_000L)
+                    overlayManager.showWarningBanner("✅ $actorName added +30 minutes!", 5_000L)
                 }
                 "grant_60" -> {
-                    store.grantExtraMinutes(60, sessionWatchedSeconds)
+                    store.grantExtraMinutes(60, sessionWatchedSeconds, actorName)
                     warningShownForBudget = -1
                     oneMinWarningShownForBudget = -1
                     overlayManager.hideLockScreen()
-                    overlayManager.showWarningBanner("✅ Parent added +1 hour!", 5_000L)
+                    overlayManager.showWarningBanner("✅ $actorName added +1 hour!", 5_000L)
                 }
                 "grant_day" -> {
-                    store.grantRestOfDay()
+                    store.grantRestOfDay(actorName)
                     overlayManager.hideLockScreen()
-                    overlayManager.showWarningBanner("✅ Unlocked for the rest of today!", 5_000L)
+                    overlayManager.showWarningBanner("✅ $actorName unlocked for today!", 5_000L)
                 }
                 "lock_now" -> {
                     store.saveCounters(sessionWatchedSeconds, todayTotalSeconds)
-                    store.lockNow()
+                    store.lockNow(actorName)
                     if (isWatchingMonitored && detector.hasOverlayPermission()) {
                         showOverlayForReason("manual")
                     }
@@ -347,16 +347,16 @@ class MonitorService : Service() {
                     sessionWatchedSeconds = 0
                     warningShownForBudget = -1
                     oneMinWarningShownForBudget = -1
-                    store.resetSessionTimer()
+                    store.resetSessionTimer(actorName)
                     overlayManager.hideLockScreen()
-                    overlayManager.showWarningBanner("🔄 Watch timer reset!", 4_000L)
+                    overlayManager.showWarningBanner("🔄 $actorName reset the timer!", 4_000L)
                 }
                 "dismiss_request" -> {
-                    store.dismissPendingRequest()
+                    store.dismissPendingRequest(actorName)
                     refreshOverlayIfNeeded()
                 }
                 "allow_settings_10" -> {
-                    store.allowSettingsTemporarily(10)
+                    store.allowSettingsTemporarily(10, actorName)
                     overlayManager.hideLockScreen()
                 }
                 "settings_updated" -> {
@@ -431,6 +431,7 @@ class MonitorService : Service() {
             serverIp = lastServerIp.ifBlank { NetworkUtils.getLocalIpAddress() },
             serverPort = PrefsStore.WEB_PORT,
             isPaired = store.isPaired(),
+            parentCount = store.getParentCount(),
             recentLogs = store.getLogs()
         )
     }
